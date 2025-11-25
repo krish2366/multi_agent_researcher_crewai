@@ -1,0 +1,178 @@
+<!-- Start a python server with cmd "python -m http.server 5500" -->
+
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Research Crew</title>
+
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        margin: 30px;
+        background: #040404;
+        color: white;
+      }
+      #log {
+        padding: 15px;
+        background: rgb(94, 84, 84);
+        border-radius: 6px;
+        height: 400px;
+        overflow-y: auto;
+        border: 1px solid #ccc;
+      }
+      .event {
+        padding: 8px;
+        margin-bottom: 8px;
+        border-bottom: 1px solid #eee;
+      }
+      .error {
+        color: #ff6b6b;
+      }
+      .start-btn {
+        padding: 10px 20px;
+        background: #007bff;
+        color: white;
+        border: none;
+        border-radius: 5px;
+        cursor: pointer;
+        margin-top: 5px;
+      }
+      .start-btn:hover {
+        background: #005be0;
+      }
+    </style>
+  </head>
+
+  <body>
+    <h2>Multi-Agent Research Crew</h2>
+
+    <input
+      id="topic"
+      type="text"
+      placeholder="Enter topic..."
+      style="width: 300px; padding: 8px"
+    />
+    <button class="start-btn" onclick="startResearch()">Start Research</button>
+
+    <h3>Event Log</h3>
+    <div id="log"></div>
+
+    <script>
+      const baseUrl = "http://localhost:8000";
+      let ws = null;
+
+      function timestamp() {
+        return new Date().toLocaleTimeString();
+      }
+
+      function logEvent(msg, isError = false) {
+        const div = document.createElement("div");
+        div.className = "event";
+        if (isError) div.classList.add("error");
+        div.textContent = `[${timestamp()}] ${msg}`;
+        document.getElementById("log").appendChild(div);
+        div.scrollIntoView();
+      }
+
+      function safeCloseWS() {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.close();
+          } catch (_) {}
+        }
+      }
+
+      async function startResearch() {
+        const topic = document.getElementById("topic").value || "No topic";
+
+        safeCloseWS();
+
+        logEvent("Starting Research job...");
+
+        let response = null;
+        try {
+          response = await fetch(`${baseUrl}/run-research`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ topic }),
+          });
+        } catch (err) {
+          logEvent("API request failed: " + err, true);
+          return;
+        }
+
+        const data = await response.json();
+        logEvent(`Job created: ${data.job_id}`);
+
+        try {
+          ws = new WebSocket(`ws://localhost:8000${data.ws}`);
+        } catch (err) {
+          logEvent("Failed to create WebSocket: " + err, true);
+          return;
+        }
+
+        ws.onopen = () => logEvent("WebSocket connected.");
+
+        ws.onmessage = (event) => {
+          try {
+           
+            let ev;
+            try {
+              ev = JSON.parse(event.data);
+            } catch (e) {
+              logEvent("Received non-JSON WebSocket message");
+              logEvent(event.data);
+              return;
+            }
+
+        
+            let text = "";
+
+            if(ev.type !== "agent_status"){
+                if (ev.message) text += ev.message;
+                if (ev.data) text += "\n\n" + ev.data;
+                if (text.trim() === "") text = "(no message content)";
+    
+                
+                logEvent(`[${ev.type}] ${text}`);
+
+            }
+
+          
+            if (ev.type === "agent_status") {
+              const status = ev.status || "unknown";
+              const agent = ev.agent || "unknown agent";
+
+              logEvent(`[${ev.type}] ${agent} → ${status}`);
+            }
+
+           
+            if (ev.type === "error") {
+              logEvent(`Server error: ${ev.message}`, true);
+            }
+
+           
+            if (ev.type === "done") {
+              logEvent("Job finished. Closing WebSocket...");
+              safeCloseWS();
+              return;
+            }
+          } catch (err) {
+            logEvent("Client unexpected error: " + err, true);
+            console.error("Client WS error:", err);
+          }
+        };
+
+        ws.onerror = (err) => {
+          logEvent("WebSocket error: " + JSON.stringify(err), true);
+        };
+
+        ws.onclose = (e) => {
+          logEvent(`WebSocket closed (code ${e.code})`);
+        };
+      }
+    </script>
+  </body>
+</html>

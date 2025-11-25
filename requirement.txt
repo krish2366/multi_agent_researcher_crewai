@@ -1,0 +1,9 @@
+langchain
+langchain-groq
+ddgs
+dotenv
+crewai
+crewai_tools
+duckduckgo_search
+litellm
+fastapi
